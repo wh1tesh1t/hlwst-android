@@ -14,6 +14,7 @@ internal object StudioModelReader {
     )
 
     private const val HEADER_SIZE = 244
+    private const val LEGACY_HEADER_SIZE = 236
     private const val SEQUENCE_HEADER_SIZE = 76
     private const val SEQUENCE_GROUP_SIZE = 104
     private const val MAX_FILE_SIZE = 128 * 1024 * 1024
@@ -30,6 +31,7 @@ internal object StudioModelReader {
     private const val MAX_RENDERED_VERTICES = 200_000
     private const val MAX_SKIN_TABLE_ENTRIES = 1_000_000
     private const val STUDIO_VERSION = 10
+    private const val LEGACY_STUDIO_VERSION = 9
     private const val STUDIO_NF_MASKED = 0x0040
 
     fun read(input: InputStream, sourceName: String): StudioModel =
@@ -38,8 +40,21 @@ internal object StudioModelReader {
     fun read(bytes: ByteArray, sourceName: String): StudioModel {
         if (bytes.size > MAX_FILE_SIZE) throw IOException("The model file is too large.")
         val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        validateHeader(data, "IDST", HEADER_SIZE)
-        val declaredLength = checkedLength(data, HEADER_SIZE)
+        if (data.limit() >= 4 && ascii(data, 0, 4) == "IDSQ") {
+            throw IOException("This is an animation sequence companion file, not a main model.")
+        }
+        if (data.limit() < 8) throw IOException("The selected file is too small.")
+        if (ascii(data, 0, 4) != "IDST") {
+            throw IOException("The selected file has an invalid model signature.")
+        }
+        val version = data.getInt(4)
+        val headerSize = when (version) {
+            LEGACY_STUDIO_VERSION -> LEGACY_HEADER_SIZE
+            STUDIO_VERSION -> HEADER_SIZE
+            else -> throw IOException("Only GoldSrc Studio model versions 9 and 10 are supported.")
+        }
+        validateHeader(data, "IDST", headerSize, version)
+        val declaredLength = checkedLength(data, headerSize)
         data.limit(declaredLength)
         if (ascii(data, 8, 64).isBlank()) {
             throw IOException("This is a texture companion file, not a main model.")
@@ -63,22 +78,34 @@ internal object StudioModelReader {
         val attachmentCount = checkedCount(data.getInt(212), "attachment", MAX_ATTACHMENTS)
         val attachmentOffset = data.getInt(216)
 
-        requireTableRange(data.limit(), boneOffset, boneCount, 112, "bone table")
-        requireTableRange(data.limit(), sequenceOffset, sequenceCount, 176, "sequence table")
-        requireTableRange(data.limit(), hitboxOffset, hitboxCount, 32, "hitbox table")
-        requireTableRange(data.limit(), sequenceGroupOffset, sequenceGroupCount, SEQUENCE_GROUP_SIZE, "sequence groups")
-        if (textureOffset != 0) requireTableRange(data.limit(), textureOffset, textureCount, 80, "texture table")
+        val boneRecordSize = if (version == LEGACY_STUDIO_VERSION) 88 else 112
+        val sequenceRecordSize = if (version == LEGACY_STUDIO_VERSION) 124 else 176
+        requireTableRange(data.limit(), boneOffset, boneCount, boneRecordSize, "bone table", headerSize)
+        requireTableRange(data.limit(), sequenceOffset, sequenceCount, sequenceRecordSize, "sequence table", headerSize)
+        requireTableRange(data.limit(), hitboxOffset, hitboxCount, 32, "hitbox table", headerSize)
+        requireTableRange(
+            data.limit(),
+            sequenceGroupOffset,
+            sequenceGroupCount,
+            SEQUENCE_GROUP_SIZE,
+            "sequence groups",
+            headerSize
+        )
+        if (textureOffset != 0) {
+            requireTableRange(data.limit(), textureOffset, textureCount, 80, "texture table", headerSize)
+        }
         requireTableRange(
             data.limit(),
             skinOffset,
             skinReferenceCount.toLong() * skinFamilyCount,
             2,
-            "skin table"
+            "skin table",
+            headerSize
         )
-        requireTableRange(data.limit(), bodyPartOffset, bodyPartCount, 76, "body part table")
-        requireTableRange(data.limit(), attachmentOffset, attachmentCount, 56, "attachment table")
+        requireTableRange(data.limit(), bodyPartOffset, bodyPartCount, 76, "body part table", headerSize)
+        requireTableRange(data.limit(), attachmentOffset, attachmentCount, 56, "attachment table", headerSize)
 
-        val bones = readBones(data, boneOffset, boneCount)
+        val bones = readBones(data, boneOffset, boneCount, version)
         val hitboxes = readHitboxes(data, hitboxOffset, hitboxCount, bones.size)
         val attachments = readAttachments(data, attachmentOffset, attachmentCount, bones.size)
         val groups = readSequenceGroups(data, sequenceGroupOffset, sequenceGroupCount)
@@ -96,11 +123,13 @@ internal object StudioModelReader {
             textureCount,
             bones.size
         )
+        val externalTexturesExpected = textureCount > 0 && textureOffset == 0 ||
+            textureCount == 0 && parsedBodyParts.meshes.any { it.skinReference >= 0 }
         val warnings = mutableListOf<String>()
-        if (textureCount > 0 && textureOffset == 0) {
+        if (externalTexturesExpected) {
             warnings += "This model uses a separate T.mdl texture file. Load the companion to view or edit textures."
         }
-        val sequences = readSequences(data, sequenceOffset, sequenceCount, bones, groups, warnings)
+        val sequences = readSequences(data, sequenceOffset, sequenceCount, bones, groups, warnings, version)
 
         return StudioModel(
             name = ascii(data, 8, 64).ifBlank { "GoldSrc model" },
@@ -116,7 +145,7 @@ internal object StudioModelReader {
             attachments = attachments,
             meshes = parsedBodyParts.meshes,
             sequenceGroups = groups,
-            externalTexturesExpected = textureCount > 0 && textureOffset == 0,
+            externalTexturesExpected = externalTexturesExpected,
             warnings = warnings
         )
     }
@@ -157,11 +186,44 @@ internal object StudioModelReader {
         if (mainTextureOffset != 0) {
             throw IOException("The main model already contains embedded textures.")
         }
-        if (mainCount != count) {
+        if (mainCount != count && !(mainCount == 0 && model.externalTexturesExpected)) {
             throw IOException("The companion texture count does not match the main model.")
         }
         requireTableRange(data.limit(), data.getInt(184), count, 80, "companion texture table")
+        val companionSkinReferenceCount = checkedCount(data.getInt(192), "skin reference")
+        val companionSkinFamilyCount = checkedCount(data.getInt(196), "skin family")
+        val companionSkinOffset = data.getInt(200)
+        requireTableRange(
+            data.limit(),
+            companionSkinOffset,
+            companionSkinReferenceCount.toLong() * companionSkinFamilyCount,
+            2,
+            "companion skin table"
+        )
+        val companionSkinFamilies = readSkinFamilies(
+            data,
+            companionSkinOffset,
+            companionSkinReferenceCount,
+            companionSkinFamilyCount,
+            count
+        )
+        val skinFamilies = if (model.skinFamilies.isNotEmpty()) {
+            model.skinFamilies
+        } else if (companionSkinFamilies.isNotEmpty()) {
+            companionSkinFamilies
+        } else {
+            val skinReferenceCount = (model.meshes.maxOfOrNull { it.skinReference } ?: -1) + 1
+            if (skinReferenceCount > count) {
+                throw IOException("A mesh refers to a missing skin reference.")
+            }
+            listOf(IntArray(skinReferenceCount) { it })
+        }
+        val skinReferenceCount = skinFamilies.firstOrNull()?.size ?: 0
+        if (model.meshes.any { it.skinReference !in 0 until skinReferenceCount }) {
+            throw IOException("A mesh refers to a missing skin reference.")
+        }
         model.textures = readTextures(data, count, data.getInt(184), sourceExternal = true)
+        model.skinFamilies = skinFamilies
         model.externalTextureBytes = bytes
         model.warnings.removeAll { it.startsWith("This model uses a separate T.mdl") }
         val actual = File(displayName).name
@@ -208,27 +270,34 @@ internal object StudioModelReader {
         count: Int,
         bones: List<StudioBone>,
         groups: List<StudioSequenceGroup>,
-        warnings: MutableList<String>
+        warnings: MutableList<String>,
+        version: Int
     ): MutableList<StudioSequence> {
         val result = mutableListOf<StudioSequence>()
         repeat(count) { index ->
-            val entry = tableOffset + index * 176
+            val legacyVersion = version == LEGACY_STUDIO_VERSION
+            val entry = tableOffset + index * (if (legacyVersion) 124 else 176)
             val frameCount = checkedCount(data.getInt(entry + 56), "sequence frame", MAX_SEQUENCE_FRAMES)
                 .coerceAtLeast(1)
-            val blendCount = checkedCount(data.getInt(entry + 120), "animation blend", 9)
+            val blendCountOffset = if (legacyVersion) 92 else 120
+            val animationOffsetField = if (legacyVersion) 96 else 124
+            val blendTypesOffset = if (legacyVersion) 100 else 128
+            val blendStartsOffset = if (legacyVersion) 108 else 136
+            val blendEndsOffset = if (legacyVersion) 116 else 144
+            val blendCount = checkedCount(data.getInt(entry + blendCountOffset), "animation blend", 9)
             if (blendCount !in intArrayOf(0, 1, 2, 4, 9)) {
                 throw IOException("The model contains an unsupported animation blend count.")
             }
-            val animationOffset = data.getInt(entry + 124)
-            val groupIndex = data.getInt(entry + 156)
+            val animationOffset = data.getInt(entry + animationOffsetField)
+            val groupIndex = if (legacyVersion) 0 else data.getInt(entry + 156)
             if (groupIndex < 0 || (groups.isNotEmpty() && groupIndex >= groups.size)) {
                 throw IOException("Sequence ${index + 1} refers to an invalid sequence group.")
             }
             val fpsValue = data.getFloat(entry + 32)
             val fps = if (fpsValue.isFinite() && fpsValue in 0.1f..240f) fpsValue else 30f
-            val blendTypes = IntArray(2) { data.getInt(entry + 128 + it * 4) }
-            val blendStarts = FloatArray(2) { data.getFloat(entry + 136 + it * 4) }
-            val blendEnds = FloatArray(2) { data.getFloat(entry + 144 + it * 4) }
+            val blendTypes = IntArray(2) { data.getInt(entry + blendTypesOffset + it * 4) }
+            val blendStarts = FloatArray(2) { data.getFloat(entry + blendStartsOffset + it * 4) }
+            val blendEnds = FloatArray(2) { data.getFloat(entry + blendEndsOffset + it * 4) }
             if (blendStarts.any { !it.isFinite() || it !in -100_000f..100_000f } ||
                 blendEnds.any { !it.isFinite() || it !in -100_000f..100_000f }
             ) {
@@ -326,11 +395,16 @@ internal object StudioModelReader {
         return StudioAnimationChannel(runs)
     }
 
-    private fun readBones(data: ByteBuffer, offset: Int, count: Int): List<StudioBone> =
+    private fun readBones(data: ByteBuffer, offset: Int, count: Int, version: Int): List<StudioBone> =
         List(count) { index ->
-            val entry = offset + index * 112
+            val legacyVersion = version == LEGACY_STUDIO_VERSION
+            val entry = offset + index * (if (legacyVersion) 88 else 112)
             val values = FloatArray(6) { data.getFloat(entry + 64 + it * 4) }
-            val scales = FloatArray(6) { data.getFloat(entry + 88 + it * 4) }
+            val scales = if (legacyVersion) {
+                FloatArray(6) { 1f }
+            } else {
+                FloatArray(6) { data.getFloat(entry + 88 + it * 4) }
+            }
             if (values.any { !it.isFinite() } || scales.any { !it.isFinite() }) {
                 throw IOException("The model contains invalid bone values.")
             }
@@ -504,7 +578,7 @@ internal object StudioModelReader {
                         meshes += StudioMesh(
                             bodyIndex,
                             modelIndex,
-                            if (skinFamilies.isEmpty()) -1 else skinReference,
+                            skinReference,
                             vertices
                         )
                     }
@@ -616,10 +690,17 @@ internal object StudioModelReader {
         return output.toByteArray()
     }
 
-    private fun validateHeader(data: ByteBuffer, expectedId: String, minSize: Int) {
+    private fun validateHeader(
+        data: ByteBuffer,
+        expectedId: String,
+        minSize: Int,
+        expectedVersion: Int = STUDIO_VERSION
+    ) {
         if (data.limit() < minSize) throw IOException("The selected file is too small.")
         if (ascii(data, 0, 4) != expectedId) throw IOException("The selected file has an invalid model signature.")
-        if (data.getInt(4) != STUDIO_VERSION) throw IOException("Only GoldSrc Studio model version 10 is supported.")
+        if (data.getInt(4) != expectedVersion) {
+            throw IOException("Only GoldSrc Studio model versions 9 and 10 are supported.")
+        }
     }
 
     private fun checkedLength(data: ByteBuffer, minSize: Int): Int {
@@ -633,12 +714,26 @@ internal object StudioModelReader {
         return value
     }
 
-    private fun requireTableRange(bufferSize: Int, offset: Int, count: Int, itemSize: Int, label: String) {
-        requireTableRange(bufferSize, offset, count.toLong(), itemSize, label)
+    private fun requireTableRange(
+        bufferSize: Int,
+        offset: Int,
+        count: Int,
+        itemSize: Int,
+        label: String,
+        minimumOffset: Int = HEADER_SIZE
+    ) {
+        requireTableRange(bufferSize, offset, count.toLong(), itemSize, label, minimumOffset)
     }
 
-    private fun requireTableRange(bufferSize: Int, offset: Int, count: Long, itemSize: Int, label: String) {
-        if (count > 0 && offset < HEADER_SIZE) throw IOException("The model contains an invalid $label offset.")
+    private fun requireTableRange(
+        bufferSize: Int,
+        offset: Int,
+        count: Long,
+        itemSize: Int,
+        label: String,
+        minimumOffset: Int = HEADER_SIZE
+    ) {
+        if (count > 0 && offset < minimumOffset) throw IOException("The model contains an invalid $label offset.")
         requireRange(bufferSize, offset, count, itemSize, label)
     }
 

@@ -5,7 +5,7 @@
     <string name="page_textures">Textures</string>
     <string name="settings">Settings</string>
     <string name="open_model">Open model</string>
-    <string name="load_companion">Load companion model</string>
+    <string name="load_companion">Load companion file</string>
     <string name="save_model">Save model</string>
     <string name="save_model_as">Save model as</string>
     <string name="open_prompt">Tap OPEN and select File</string>
@@ -216,6 +216,11 @@
     <string name="model_read_error">The model file could not be read.</string>
     <string name="model_permission_error">Permission to read the selected model was denied.</string>
     <string name="model_invalid">The selected model is invalid.</string>
+    <string name="all_files_access_title">Allow access to all files?</string>
+    <string name="all_files_access_message">This access makes it easier to browse model files and load companion files automatically. You can continue without it and select files manually.</string>
+    <string name="all_files_access_open_settings">Open settings</string>
+    <string name="all_files_access_not_granted">All files access was not granted. You can still open files manually.</string>
+    <string name="all_files_access_settings_error">Could not open the all files access settings.</string>
     <string name="open_main_model_first">Open the main model before loading a companion file.</string>
     <string name="companion_read_error">The companion file could not be read.</string>
     <string name="companion_permission_error">Permission to read the companion file was denied.</string>
@@ -253,6 +258,8 @@
     <string name="recovery_folder_create_error">The model recovery folder could not be created.</string>
     <string name="recovery_folder_unavailable">The model recovery folder is unavailable.</string>
     <string name="warning_external_textures">This model uses a separate T.mdl texture file. Load the companion to view or edit textures.</string>
+    <string name="warning_companion_auto_load_failed">Could not automatically load companion file %1$s.</string>
+    <string name="warning_companion_recovery_failed">Automatically loaded companion data could not be saved for recovery.</string>
     <string name="warning_external_sequence">Animation data for external sequence group %1$d is not loaded.</string>
     <string name="external_textures_loaded">Loaded external textures from %1$s.</string>
     <string name="external_animation_loaded">Loaded animation data from %1$s.</string>
@@ -295,8 +302,9 @@
     <string name="error_model_size_limit">Model files larger than 128 MiB are not supported.</string>
     <string name="error_file_too_small">The selected file is too small.</string>
     <string name="error_texture_companion_as_model">This is a texture companion file, not a main model.</string>
+    <string name="error_sequence_companion_as_model">This is an animation sequence companion file. Load it using Load Companion after opening its main model.</string>
     <string name="error_model_signature">The selected file has an invalid model signature.</string>
-    <string name="error_unsupported_model_version">Only GoldSrc Studio model version 10 is supported.</string>
+    <string name="error_unsupported_model_version">Only GoldSrc Studio model versions 9 and 10 are supported.</string>
     <string name="error_file_length">The file declares an invalid length.</string>
     <string name="error_model_count">The model contains an invalid %1$s count.</string>
     <string name="error_model_offset">The model contains an invalid %1$s offset.</string>

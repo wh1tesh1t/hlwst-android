@@ -304,7 +304,7 @@ internal class StudioModel(
     val bones: List<StudioBone>,
     val sequences: MutableList<StudioSequence>,
     var textures: List<StudioTexture>,
-    val skinFamilies: List<IntArray>,
+    var skinFamilies: List<IntArray>,
     val bodyParts: List<StudioBodyPart>,
     val hitboxes: List<StudioHitbox>,
     val attachments: List<StudioAttachment>,

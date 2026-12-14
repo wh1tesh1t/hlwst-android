@@ -1,5 +1,6 @@
 package com.wh1tesh1t.hlwst.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -14,8 +15,10 @@ import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.method.LinkMovementMethod
@@ -84,6 +87,46 @@ class MainActivity : ComponentActivity() {
         MODEL(R.string.page_view, R.drawable.ic_preview),
         BONES(R.string.page_bones, R.drawable.ic_bone),
         TEXTURES(R.string.page_textures, R.drawable.ic_overlay)
+    }
+
+    private fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+
+    private fun requestAllFilesAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || hasAllFilesAccess()) return
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.all_files_access_title)
+            .setMessage(R.string.all_files_access_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.all_files_access_open_settings) { _, _ ->
+                openAllFilesAccessSettings()
+            }
+            .show()
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val appSettingsIntent = Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        awaitingAllFilesAccessSettings = true
+        try {
+            startActivity(appSettingsIntent)
+        } catch (error: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            } catch (fallbackError: ActivityNotFoundException) {
+                awaitingAllFilesAccessSettings = false
+                showError(getString(R.string.all_files_access_settings_error))
+            } catch (fallbackError: SecurityException) {
+                awaitingAllFilesAccessSettings = false
+                showError(getString(R.string.all_files_access_settings_error))
+            }
+        } catch (error: SecurityException) {
+            awaitingAllFilesAccessSettings = false
+            showError(getString(R.string.all_files_access_settings_error))
+        }
     }
 
     private enum class KeyBindingAction(
@@ -242,6 +285,7 @@ class MainActivity : ComponentActivity() {
     private var playbackSpeedMultiplier = 1f
     private var autoPlayAnimation = false
     private var animationLooping = true
+    private var awaitingAllFilesAccessSettings = false
     private var rotationSensitivity = 0.5f
     private var viewerBackgroundColor = Color.rgb(62, 134, 147)
     private var wireframeColor = Color.RED
@@ -470,6 +514,7 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.data?.let { uri -> loadModel(uri, persistModelPermission(uri)) }
         }
+        requestAllFilesAccessIfNeeded()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -671,6 +716,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (awaitingAllFilesAccessSettings) {
+            awaitingAllFilesAccessSettings = false
+            if (!hasAllFilesAccess()) {
+                Toast.makeText(this, R.string.all_files_access_not_granted, Toast.LENGTH_LONG).show()
+            }
+        }
         if (::modelView.isInitialized && activePage != EditorPage.TEXTURES) modelView.onResume()
         overlayModelPreviewView?.onResume()
         comparisonResume?.invoke()
@@ -2402,7 +2453,9 @@ class MainActivity : ComponentActivity() {
             val failed = mutableListOf<Uri>()
             storedUris.forEach { uri ->
                 try {
-                    restored += uri to readModel(uri)
+                    val model = readModel(uri)
+                    loadAvailableCompanions(model, uri, saveRecoverySnapshot = true)
+                    restored += uri to model
                 } catch (error: IOException) {
                     failed += uri
                 } catch (error: SecurityException) {
@@ -2508,6 +2561,126 @@ class MainActivity : ComponentActivity() {
     private fun recoveryUriFor(model: StudioModel): Uri? =
         modelUris[model]?.takeIf { it in rememberedModelUris }
 
+    private fun loadAvailableCompanions(
+        model: StudioModel,
+        uri: Uri,
+        saveRecoverySnapshot: Boolean = false
+    ) {
+        val expectedNames = linkedSetOf<String>()
+        if (model.externalTexturesExpected && model.externalTextureBytes == null) {
+            val modelName = model.sourceName.substringAfterLast('/').substringAfterLast('\\')
+            val extension = modelName.lastIndexOf('.')
+            if (extension > 0) expectedNames += "${modelName.substring(0, extension)}T.mdl"
+        }
+        model.sequences.asSequence()
+            .filter {
+                it.animationOffset != 0 &&
+                    it.groupIndex > 0 &&
+                    it.groupIndex !in model.loadedSequenceGroups
+            }
+            .mapNotNull { model.sequenceGroups.getOrNull(it.groupIndex)?.name }
+            .map { it.substringAfterLast('/').substringAfterLast('\\') }
+            .filter { it.isNotBlank() }
+            .forEach(expectedNames::add)
+        if (expectedNames.isEmpty()) return
+
+        val expectedByName = expectedNames.associateBy { it.lowercase(Locale.ROOT) }
+        val siblings = when {
+            uri.scheme == "file" ||
+                (uri.scheme == "content" &&
+                    uri.authority == "com.android.externalstorage.documents" &&
+                    DocumentsContract.isDocumentUri(this, uri) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    hasAllFilesAccess()) -> {
+                try {
+                    val sourcePath = if (uri.scheme == "file") uri.path.orEmpty() else displayPath(uri)
+                    File(sourcePath).parentFile?.listFiles()
+                        ?.filter { it.isFile && it.name.lowercase(Locale.ROOT) in expectedByName }
+                        ?.associate { it.name.lowercase(Locale.ROOT) to Uri.fromFile(it) }
+                        .orEmpty()
+                } catch (error: SecurityException) {
+                    emptyMap()
+                } catch (error: IllegalArgumentException) {
+                    emptyMap()
+                }
+            }
+            uri.scheme == "content" && DocumentsContract.isDocumentUri(this, uri) -> {
+                val authority = uri.authority ?: return
+                val documentId = try {
+                    DocumentsContract.getDocumentId(uri)
+                } catch (error: IllegalArgumentException) {
+                    return
+                }
+                val separator = documentId.lastIndexOf('/')
+                val parentDocumentId = when {
+                    separator >= 0 -> documentId.substring(0, separator)
+                    documentId.contains(':') -> "${documentId.substringBefore(':')}:"
+                    else -> return
+                }
+                val childrenUri = DocumentsContract.buildChildDocumentsUri(authority, parentDocumentId)
+                try {
+                    contentResolver.query(
+                        childrenUri,
+                        arrayOf(
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                        ),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        val idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        if (idColumn < 0 || nameColumn < 0) return@use emptyMap()
+                        buildMap {
+                            while (cursor.moveToNext()) {
+                                val name = cursor.getString(nameColumn).orEmpty()
+                                val key = name.lowercase(Locale.ROOT)
+                                if (key in expectedByName) {
+                                    val childId = cursor.getString(idColumn) ?: continue
+                                    put(key, DocumentsContract.buildDocumentUri(authority, childId))
+                                }
+                            }
+                        }
+                    }.orEmpty()
+                } catch (error: SecurityException) {
+                    emptyMap()
+                } catch (error: UnsupportedOperationException) {
+                    emptyMap()
+                } catch (error: IllegalArgumentException) {
+                    emptyMap()
+                }
+            }
+            else -> emptyMap()
+        }
+
+        var loadedCompanion = false
+        expectedNames.forEach { name ->
+            val companionUri = siblings[name.lowercase(Locale.ROOT)] ?: return@forEach
+            try {
+                val input = contentResolver.openInputStream(companionUri)
+                    ?: throw IOException(getString(R.string.companion_read_error))
+                input.use { StudioModelReader.attachCompanion(model, name, it) }
+                loadedCompanion = true
+            } catch (error: IOException) {
+                model.warnings += getString(R.string.warning_companion_auto_load_failed, name)
+            } catch (error: SecurityException) {
+                model.warnings += getString(R.string.warning_companion_auto_load_failed, name)
+            } catch (error: IllegalArgumentException) {
+                model.warnings += getString(R.string.warning_companion_auto_load_failed, name)
+            } catch (error: UnsupportedOperationException) {
+                model.warnings += getString(R.string.warning_companion_auto_load_failed, name)
+            }
+        }
+        if (loadedCompanion && saveRecoverySnapshot) {
+            try {
+                modelRecoveryStore.write(model, uri)
+            } catch (error: IOException) {
+                model.warnings += getString(R.string.warning_companion_recovery_failed)
+            }
+        }
+    }
+
     private fun persistModelRecoverySnapshot(model: StudioModel, uri: Uri, onSaved: () -> Unit) {
         executor.execute {
             try {
@@ -2534,6 +2707,7 @@ class MainActivity : ComponentActivity() {
         executor.execute {
             try {
                 val model = readModel(uri)
+                loadAvailableCompanions(model, uri, saveRecoverySnapshot = rememberInSession)
                 runOnUiThread {
                     val alreadyOpen = openModels.firstOrNull { modelUris[it] == uri }
                     if (alreadyOpen != null) {
@@ -4957,8 +5131,11 @@ class MainActivity : ComponentActivity() {
             "Model files larger than 128 MiB are not supported." -> R.string.error_model_size_limit
             "The selected file is too small." -> R.string.error_file_too_small
             "This is a texture companion file, not a main model." -> R.string.error_texture_companion_as_model
+            "This is an animation sequence companion file, not a main model." ->
+                R.string.error_sequence_companion_as_model
             "The selected file has an invalid model signature." -> R.string.error_model_signature
-            "Only GoldSrc Studio model version 10 is supported." -> R.string.error_unsupported_model_version
+            "Only GoldSrc Studio model versions 9 and 10 are supported." ->
+                R.string.error_unsupported_model_version
             "The file declares an invalid length." -> R.string.error_file_length
             "The model contains an invalid data offset." -> R.string.error_data_offset
             "Body part selection is invalid." -> R.string.body_group_update_error

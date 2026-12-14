@@ -5,7 +5,7 @@
     <string name="page_textures">Текстуры</string>
     <string name="settings">Настройки</string>
     <string name="open_model">Открыть модель</string>
-    <string name="load_companion">Загрузить файл текстур</string>
+    <string name="load_companion">Загрузить файл-компаньон</string>
     <string name="save_model">Сохранить модель</string>
     <string name="save_model_as">Сохранить модель как</string>
     <string name="open_prompt">Нажмите OPEN и выберите файл</string>
@@ -216,6 +216,11 @@
     <string name="model_read_error">Не удалось прочитать файл модели.</string>
     <string name="model_permission_error">Нет разрешения на чтение выбранной модели.</string>
     <string name="model_invalid">Выбранная модель повреждена или имеет неподдерживаемый формат.</string>
+    <string name="all_files_access_title">Разрешить доступ ко всем файлам?</string>
+    <string name="all_files_access_message">Это разрешение упростит поиск моделей и автоматическую загрузку файлов-компаньонов. Можно продолжить без него и выбирать файлы вручную.</string>
+    <string name="all_files_access_open_settings">Открыть настройки</string>
+    <string name="all_files_access_not_granted">Доступ ко всем файлам не выдан. Файлы по-прежнему можно открывать вручную.</string>
+    <string name="all_files_access_settings_error">Не удалось открыть настройки доступа ко всем файлам.</string>
     <string name="open_main_model_first">Сначала откройте основную модель, затем загрузите файл текстур.</string>
     <string name="companion_read_error">Не удалось прочитать файл текстур.</string>
     <string name="companion_permission_error">Нет разрешения на чтение файла текстур.</string>
@@ -253,6 +258,8 @@
     <string name="recovery_folder_create_error">Не удалось создать папку восстановления моделей.</string>
     <string name="recovery_folder_unavailable">Папка восстановления моделей недоступна.</string>
     <string name="warning_external_textures">Модель использует отдельный файл текстур T.mdl. Загрузите его, чтобы просматривать или редактировать текстуры.</string>
+    <string name="warning_companion_auto_load_failed">Не удалось автоматически загрузить файл-компаньон %1$s.</string>
+    <string name="warning_companion_recovery_failed">Не удалось сохранить автоматически загруженные файлы-компаньоны для восстановления.</string>
     <string name="warning_external_sequence">Данные анимации внешней группы последовательностей %1$d не загружены.</string>
     <string name="external_textures_loaded">Внешние текстуры загружены из файла %1$s.</string>
     <string name="external_animation_loaded">Данные анимации загружены из файла %1$s.</string>
@@ -295,8 +302,9 @@
     <string name="error_model_size_limit">Не поддерживаются модели размером более 128 МиБ.</string>
     <string name="error_file_too_small">Выбранный файл слишком мал.</string>
     <string name="error_texture_companion_as_model">Это файл текстур, а не основной файл модели.</string>
+    <string name="error_sequence_companion_as_model">Это файл группы анимаций. Откройте основную модель и загрузите его через «Загрузить файл-компаньон».</string>
     <string name="error_model_signature">У выбранного файла неверная сигнатура модели.</string>
-    <string name="error_unsupported_model_version">Поддерживаются только модели GoldSrc Studio версии 10.</string>
+    <string name="error_unsupported_model_version">Поддерживаются модели GoldSrc Studio версий 9 и 10.</string>
     <string name="error_file_length">В файле указана неверная длина.</string>
     <string name="error_model_count">В модели указано неверное количество: %1$s.</string>
     <string name="error_model_offset">В модели указан неверный адрес: %1$s.</string>
