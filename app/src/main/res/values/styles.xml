@@ -1,0 +1,41 @@
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#A6E3E9</item>
+        <item name="android:colorBackground">#0B0F16</item>
+        <item name="android:colorBackgroundFloating">#151C27</item>
+        <item name="android:textColorPrimary">#F1F5F9</item>
+        <item name="android:textColorSecondary">#CDD5E2</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#0B0F16</item>
+    </style>
+
+    <style name="DarkTheme" parent="AppTheme">
+        <item name="android:colorAccent">#80CBC4</item>
+        <item name="android:colorBackground">#090B10</item>
+        <item name="android:colorBackgroundFloating">#171A22</item>
+        <item name="android:windowBackground">#090B10</item>
+    </style>
+
+    <style name="WhiteTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#2563EB</item>
+        <item name="android:colorBackground">#EFF2F7</item>
+        <item name="android:colorBackgroundFloating">#FFFFFF</item>
+        <item name="android:textColorPrimary">#172033</item>
+        <item name="android:textColorSecondary">#334155</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#EFF2F7</item>
+    </style>
+
+    <style name="RedTheme" parent="AppTheme">
+        <item name="android:colorAccent">#FF7080</item>
+        <item name="android:colorBackground">#180A0D</item>
+        <item name="android:colorBackgroundFloating">#2E1419</item>
+        <item name="android:windowBackground">#180A0D</item>
+    </style>
+</resources>
